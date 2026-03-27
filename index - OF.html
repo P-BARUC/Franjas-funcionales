@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="initial-scale=1,user-scalable=no,maximum-scale=1,width=device-width">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    
+    <link rel="stylesheet" href="./resources/ol.css">
+    <link rel="stylesheet" href="resources/fontawesome-all.min.css">
+    <link href="resources/photon-geocoder-autocomplete.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="./resources/ol-layerswitcher.css">
+    <link rel="stylesheet" href="./resources/qgis2web.css">
+    
+    <title>Visor Urbano Interactivo</title>
+
+    <style>
+        /* PALETA DE COLORES Y VARIABLES GLOBALES */
+        :root {
+            --primary: #0F4C81;     /* Azul urbano institucional */
+            --secondary: #00A8A8;   /* Acento tecnológico */
+            --bg-ui: #F5F7FA;       /* Fondo UI */
+            --text-main: #1F2933;   /* Texto principal */
+            --border-color: #e1e8ed;
+        }
+
+        html, body, #map {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            margin: 0;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden; 
+            background-color: var(--bg-ui);
+        }
+
+        /* Ocultar controles base de OpenLayers si es necesario */
+        .ol-control > * {
+            background-color: white !important;
+            color: var(--primary) !important;
+            border-radius: 4px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        /* BARRA DE BÚSQUEDA FLOTANTE */
+        #search-container {
+            position: absolute;
+            top: 15px;
+            left: 50px; 
+            z-index: 1000;
+            display: flex;
+            background: #fff;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+            border-radius: 8px;
+            overflow: hidden;
+            transition: all 0.3s ease;
+        }
+        
+        #global-search {
+            border: none;
+            padding: 12px 16px;
+            width: 280px;
+            outline: none;
+            color: var(--text-main);
+            font-size: 14px;
+        }
+
+        #global-search::placeholder { color: #888; }
+
+        .action-btn {
+            background: #fff;
+            border: none;
+            padding: 0 15px;
+            cursor: pointer;
+            color: var(--primary);
+            font-size: 16px;
+            transition: background 0.2s;
+        }
+
+        .action-btn:hover { background: var(--bg-ui); color: var(--secondary); }
+
+        /* CONTROLES DEL MAPA BASE (SATÉLITE) */
+        #basemap-controls {
+            position: absolute;
+            top: 75px;
+            left: 50px;
+            z-index: 1000;
+            background: #fff;
+            padding: 12px 16px;
+            border-radius: 8px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.15);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            width: 250px;
+        }
+
+        #basemap-controls h4 {
+            margin: 0;
+            font-size: 14px;
+            color: var(--primary);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: 600;
+        }
+
+        /* Switch Toggle */
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 34px;
+            height: 18px;
+        }
+
+        .switch input { 
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 34px;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 14px;
+            width: 14px;
+            left: 2px;
+            bottom: 2px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+
+        input:checked + .slider { background-color: var(--secondary); }
+        input:checked + .slider:before { transform: translateX(16px); }
+
+        /* Rango de Transparencia */
+        .opacity-container {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            font-size: 12px;
+            color: var(--text-main);
+        }
+
+        input[type=range] {
+            width: 100%;
+            accent-color: var(--secondary);
+            cursor: pointer;
+        }
+
+        /* NORTE MAGNÉTICO */
+        #north-arrow {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            z-index: 1000;
+            background: rgba(255,255,255,0.9);
+            color: var(--primary);
+            width: 40px;
+            height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+            font-weight: bold;
+            font-size: 16px;
+            border: 2px solid var(--border-color);
+        }
+
+        #north-arrow i { margin-bottom: 2px; }
+
+        /* PANEL LATERAL (SIDEBAR) */
+        #sidebar {
+            position: absolute;
+            top: 0;
+            right: -420px; 
+            width: 400px;
+            height: 100%;
+            background: #fff;
+            color: var(--text-main);
+            box-shadow: -4px 0 20px rgba(0,0,0,0.15);
+            transition: right 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+            z-index: 1500;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #sidebar.active { right: 0; }
+
+        #sidebar-header {
+            background: var(--primary);
+            color: white;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        #sidebar-title { margin: 0; font-size: 18px; font-weight: 600; text-transform: uppercase; }
+
+        #close-sidebar {
+            background: rgba(255,255,255,0.2);
+            border: none;
+            color: white;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            cursor: pointer;
+            font-size: 20px;
+            line-height: 1;
+            transition: background 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #close-sidebar:hover { background: rgba(255,255,255,0.4); }
+
+        #sidebar-content {
+            padding: 20px;
+            overflow-y: auto;
+            flex-grow: 1;
+        }
+
+        /* TABLA DE ATRIBUTOS EN SIDEBAR */
+        .feature-info { width: 100%; border-collapse: collapse; font-size: 14px; }
+        .feature-info th, .feature-info td { 
+            padding: 12px 8px; 
+            border-bottom: 1px solid var(--border-color); 
+            text-align: left; 
+            vertical-align: middle;
+        }
+        .feature-info th { color: var(--primary); width: 40%; font-weight: 600; }
+        .feature-info td { color: var(--text-main); }
+        
+        /* Enlaces como botones */
+        .btn-link {
+            display: inline-block;
+            background-color: var(--secondary);
+            color: white !important;
+            padding: 6px 12px;
+            border-radius: 4px;
+            text-decoration: none;
+            font-weight: 600;
+            font-size: 12px;
+            transition: background 0.3s, transform 0.1s;
+            text-align: center;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .btn-link:hover { background-color: #008f8f; text-decoration: none; transform: translateY(-1px); }
+
+        /* Barra de escala */
+        .ol-scale-line {
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 4px;
+            bottom: 15px;
+            left: 15px;
+            position: absolute;
+            padding: 4px 8px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.15);
+        }
+        .ol-scale-line-inner {
+            border: 2px solid var(--primary);
+            border-top: none;
+            color: var(--primary);
+            font-size: 12px;
+            font-weight: bold;
+            text-align: center;
+            margin: 1px;
+            will-change: contents, width;
+            transition: all 0.25s;
+        }
+
+        /* RESPONSIVE MÓVIL */
+        @media (max-width: 768px) {
+            #search-container { left: 15px; top: 15px; right: 15px; width: auto; }
+            #global-search { width: 100%; }
+            
+            #basemap-controls { top: 70px; left: 15px; right: 15px; width: auto; }
+            .ol-zoom { top: 160px !important; } 
+            
+            #sidebar {
+                top: auto;
+                bottom: -100%;
+                right: 0;
+                width: 100%;
+                height: 50vh; 
+                border-radius: 20px 20px 0 0;
+                transition: bottom 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+            }
+            #sidebar.active { bottom: 0; }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="map"></div>
+    
+    <div id="north-arrow" title="Norte Magnético">N</div>
+
+    <div id="search-container">
+        <input type="text" id="global-search" placeholder="Buscar vía por nombre (Ej. Alfonso Ugarte)...">
+        <button class="action-btn" id="search-btn" title="Buscar"><i class="fas fa-search"></i></button>
+        <button class="action-btn" id="clear-search" title="Limpiar"><i class="fas fa-times"></i></button>
+    </div>
+
+    <div id="basemap-controls">
+        <h4>Satélite
+            <label class="switch">
+                <input type="checkbox" id="sat-toggle" checked>
+                <span class="slider"></span>
+            </label>
+        </h4>
+        <div class="opacity-container">
+            <label for="sat-opacity">Transparencia</label>
+            <input type="range" id="sat-opacity" min="0" max="100" value="100">
+        </div>
+    </div>
+
+    <div id="sidebar">
+        <div id="sidebar-header">
+            <h3 id="sidebar-title">Información</h3>
+            <button id="close-sidebar">&times;</button>
+        </div>
+        <div id="sidebar-content">
+            <p style="color: #666; text-align: center; margin-top: 50px;">
+                <i class="fas fa-map-marker-alt" style="font-size: 2em; margin-bottom: 15px; color: var(--secondary);"></i><br>
+                Haz clic sobre una vía o polígono para ver sus detalles.
+            </p>
+        </div>
+    </div>
+
+    <script src="resources/qgis2web_expressions.js"></script>
+    <script src="./resources/functions.js"></script>
+    <script src="./resources/ol.js"></script>
+    <script src="./resources/ol-layerswitcher.js"></script>
+    <script src="resources/photon-geocoder-autocomplete.min.js"></script>
+    <script src="./resources/Autolinker.min.js"></script>
+
+    <script src="layers/Manzanas_0.js"></script>
+    <script src="layers/reastechadas_1.js"></script>
+    <script src="layers/Parques_2.js"></script>
+    <script src="layers/red_vial_3.js"></script>
+
+    <script src="styles/Manzanas_0_style.js"></script>
+    <script src="styles/reastechadas_1_style.js"></script>
+    <script src="styles/Parques_2_style.js"></script>
+    <script src="styles/red_vial_3_style.js"></script>
+
+    <script src="./layers/layers.js"></script>
+
+    <script>
+        // 1. INTEGRAR MAPA BASE DE GOOGLE (Satélite)
+        var googleHybrid = new ol.layer.Tile({
+            source: new ol.source.XYZ({
+                url: 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+                attributions: 'Map data © Google'
+            }),
+            title: 'Google Satélite',
+            type: 'base',
+            opacity: 1, // 100% visible por defecto
+            visible: true
+        });
+        
+        if (typeof layersList !== 'undefined') {
+            layersList.unshift(googleHybrid);
+        }
+
+        // 2. INICIALIZAR EL MAPA
+        var map = new ol.Map({
+            target: 'map',
+            renderer: 'canvas',
+            layers: layersList,
+            view: new ol.View({
+                maxZoom: 28, 
+                minZoom: 1
+            })
+        });
+
+        map.getView().fit([-8574412.821269, -1358880.071344, -8565419.397380, -1354578.918259], map.getSize());
+        map.getView().setProperties({constrainResolution: true});
+
+        // 3. BARRA DE ESCALA URBANA (ScaleBar)
+        var scaleLineControl = new ol.control.ScaleLine({
+            units: 'metric', // Sistema métrico
+            bar: true,       // Estilo tipo barra
+            steps: 4,        // 4 divisiones
+            text: true,      // Muestra texto
+            minWidth: 140    // Ancho mínimo legible
+        });
+        map.addControl(scaleLineControl);
+
+        // Control de Capas (Layerswitcher)
+        var layerSwitcher = new ol.control.LayerSwitcher({
+            activationMode: 'click',
+            startActive: false,
+            tipLabel: "Capas"
+        });
+        map.addControl(layerSwitcher);
+
+        // 4. LÓGICA DE CONTROLES SATÉLITE
+        var toggleSat = document.getElementById('sat-toggle');
+        var sliderOpacity = document.getElementById('sat-opacity');
+
+        toggleSat.addEventListener('change', function() {
+            googleHybrid.setVisible(this.checked);
+        });
+
+        sliderOpacity.addEventListener('input', function() {
+            // El slider va de 0 a 100, la opacidad de OL de 0 a 1
+            googleHybrid.setOpacity(this.value / 100);
+        });
+
+        // 5. LÓGICA DEL PANEL LATERAL Y SELECCIÓN (Highlight)
+        var sidebar = document.getElementById('sidebar');
+        var sidebarTitle = document.getElementById('sidebar-title');
+        var sidebarContent = document.getElementById('sidebar-content');
+        
+        var featureOverlay = new ol.layer.Vector({
+            source: new ol.source.Vector(),
+            map: map,
+            zIndex: 999
+        });
+        var highlight;
+
+        var highlightStyle = new ol.style.Style({
+            stroke: new ol.style.Stroke({ color: '#00A8A8', width: 5 }),
+            fill: new ol.style.Fill({ color: 'rgba(0, 168, 168, 0.4)' }),
+            image: new ol.style.Circle({
+                radius: 6,
+                fill: new ol.style.Fill({ color: '#00A8A8' }),
+                stroke: new ol.style.Stroke({ color: '#fff', width: 2 })
+            })
+        });
+
+        function closeSidebar() {
+            sidebar.classList.remove('active');
+            if (highlight) { 
+                featureOverlay.getSource().removeFeature(highlight); 
+                highlight = null; 
+            }
+        }
+        document.getElementById('close-sidebar').addEventListener('click', closeSidebar);
+
+        map.on('singleclick', function(evt) {
+            // EVITAR LA PROPAGACIÓN SI HAY CLIC: Fundamental para evitar el popup de QGIS2Web
+            evt.stopPropagation();
+
+            var pixel = map.getEventPixel(evt.originalEvent);
+            var currentFeature = null;
+            var currentLayer = null;
+            
+            map.forEachFeatureAtPixel(pixel, function(feature, layer) {
+                if (!currentFeature && layer && layer.get("interactive")) {
+                    currentFeature = feature;
+                    currentLayer = layer;
+                }
+            });
+
+            if (currentFeature) {
+                if (highlight) { featureOverlay.getSource().removeFeature(highlight); }
+                featureOverlay.getSource().addFeature(currentFeature);
+                featureOverlay.setStyle(highlightStyle);
+                highlight = currentFeature;
+
+                var keys = currentFeature.getKeys();
+                var contentHtml = '<table class="feature-info">';
+                
+                // Extraer título principal (si es vía, usar NOMBRE_FIN o similar)
+                var mainTitle = currentLayer.get('popuplayertitle') || 'Detalles';
+                var customTitle = currentFeature.get('NOMBRE_FIN') || currentFeature.get('NOMBRE');
+                if(customTitle) mainTitle = customTitle;
+
+                keys.forEach(function(key) {
+                    if (key !== 'geometry' && key !== 'layerObject' && key !== 'idO') {
+                        var layerLabels = currentLayer.get('fieldLabels') || {};
+                        var layerAliases = currentLayer.get('fieldAliases') || {};
+                        
+                        if (layerLabels[key] !== "hidden field") {
+                            var alias = layerAliases[key] || key;
+                            var val = currentFeature.get(key);
+                            
+                            if (val !== null && val !== '') {
+                                // DETECTAR ENLACES WEB Y CONVERTIR A BOTÓN
+                                var valStr = val.toString();
+                                if (valStr.startsWith('http://') || valStr.startsWith('https://')) {
+                                    contentHtml += '<tr><th>' + alias + '</th><td><a href="' + valStr + '" target="_blank" class="btn-link"><i class="fas fa-external-link-alt"></i> Ver documento</a></td></tr>';
+                                } else {
+                                    contentHtml += '<tr><th>' + alias + '</th><td>' + valStr + '</td></tr>';
+                                }
+                            }
+                        }
+                    }
+                });
+                contentHtml += '</table>';
+
+                sidebarTitle.innerText = mainTitle;
+                sidebarContent.innerHTML = contentHtml;
+                sidebar.classList.add('active');
+
+                var extent = currentFeature.getGeometry().getExtent();
+                var isMobile = window.innerWidth <= 768;
+                map.getView().fit(extent, { 
+                    duration: 1000, 
+                    padding: [50, isMobile ? 50 : 450, isMobile ? (window.innerHeight * 0.55) : 50, 50],
+                    maxZoom: 18 
+                });
+
+            } else {
+                closeSidebar();
+            }
+        });
+
+        map.on('pointermove', function(evt) {
+            if (evt.dragging) return;
+            var hit = map.hasFeatureAtPixel(evt.pixel, {
+                layerFilter: function(layer) { return layer && layer.get("interactive"); }
+            });
+            map.getViewport().style.cursor = hit ? 'pointer' : '';
+        });
+
+        // 6. LÓGICA DE BÚSQUEDA GLOBAL
+        var searchInput = document.getElementById('global-search');
+        var searchBtn = document.getElementById('search-btn');
+        var clearBtn = document.getElementById('clear-search');
+
+        function executeSearch() {
+            var term = searchInput.value.trim().toLowerCase();
+            if (!term) return;
+
+            if (typeof lyr_red_vial_3 !== 'undefined') {
+                var source = lyr_red_vial_3.getSource();
+                var features = source.getFeatures();
+                var foundFeature = null;
+
+                for (var i = 0; i < features.length; i++) {
+                    var nombre = features[i].get('NOMBRE_FIN'); 
+                    if (nombre && nombre.toString().toLowerCase().includes(term)) {
+                        foundFeature = features[i];
+                        break;
+                    }
+                }
+
+                if (foundFeature) {
+                    var extent = foundFeature.getGeometry().getExtent();
+                    var center = ol.extent.getCenter(extent);
+                    
+                    map.dispatchEvent({
+                        type: 'singleclick',
+                        coordinate: center,
+                        pixel: map.getPixelFromCoordinate(center),
+                        originalEvent: { clientX: 0, clientY: 0, stopPropagation: function(){} }
+                    });
+                } else {
+                    alert("No se encontró ninguna vía que coincida con la búsqueda.");
+                }
+            }
+        }
+
+        searchInput.addEventListener('keypress', function(e) { if (e.key === 'Enter') executeSearch(); });
+        searchBtn.addEventListener('click', executeSearch);
+        clearBtn.addEventListener('click', function() { searchInput.value = ''; closeSidebar(); });
+
+    </script>
+</body>
+</html>
